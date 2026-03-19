@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crypto Trading Bot Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #0a0e17;
+            color: #e1e5ee;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #1a1f2e 0%, #0d1117 100%);
+            padding: 20px 30px;
+            border-bottom: 1px solid #21262d;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 { font-size: 1.5rem; color: #58a6ff; }
+        .status-badge {
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .status-running { background: #0d4429; color: #3fb950; border: 1px solid #238636; }
+        .status-stopped { background: #3d1f1f; color: #f85149; border: 1px solid #da3633; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            background: #161b22;
+            border: 1px solid #21262d;
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .stat-card .label { color: #8b949e; font-size: 0.85rem; margin-bottom: 8px; }
+        .stat-card .value { font-size: 1.8rem; font-weight: 700; }
+        .positive { color: #3fb950; }
+        .negative { color: #f85149; }
+        .neutral { color: #58a6ff; }
+        .chart-container {
+            background: #161b22;
+            border: 1px solid #21262d;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+        .chart-container h2 { font-size: 1.1rem; margin-bottom: 16px; color: #8b949e; }
+        .trades-section {
+            background: #161b22;
+            border: 1px solid #21262d;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 24px;
+        }
+        .trades-section h2 { font-size: 1.1rem; margin-bottom: 16px; color: #8b949e; }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            text-align: left;
+            padding: 12px 8px;
+            border-bottom: 1px solid #21262d;
+            color: #8b949e;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+        }
+        td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #21262d;
+            font-size: 0.9rem;
+        }
+        tr:hover { background: #1c2128; }
+        .badge {
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .badge-open { background: #0d4429; color: #3fb950; }
+        .badge-closed { background: #1c2128; color: #8b949e; }
+        .badge-buy { background: #0d4429; color: #3fb950; }
+        .badge-sell { background: #3d1f1f; color: #f85149; }
+        @media (max-width: 768px) {
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .container { padding: 10px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>&#x1f4ca; Crypto Trading Bot</h1>
+        <span class="status-badge {% if status.get('running') %}status-running{% else %}status-stopped{% endif %}">
+            {% if status.get('running') %}&#x1f7e2; Running{% else %}&#x1f534; Stopped{% endif %}
+        </span>
+    </div>
+
+    <div class="container">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="label">Toplam PnL</div>
+                <div class="value {% if total_pnl > 0 %}positive{% elif total_pnl < 0 %}negative{% else %}neutral{% endif %}">
+                    {{ "%.2f"|format(total_pnl) }}%
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Kazanma Orani</div>
+                <div class="value neutral">{{ "%.1f"|format(win_rate) }}%</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Toplam Islem</div>
+                <div class="value neutral">{{ total_trades }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Acik Islemler</div>
+                <div class="value neutral">{{ open_trades|length }}</div>
+            </div>
+        </div>
+
+        {% if equity_values %}
+        <div class="chart-container">
+            <h2>Portfoy Degeri (USDT)</h2>
+            <canvas id="equityChart" height="80"></canvas>
+        </div>
+        {% endif %}
+
+        {% if open_trades %}
+        <div class="trades-section">
+            <h2>&#x1f7e2; Acik Islemler</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Sembol</th>
+                        <th>Giris Fiyati</th>
+                        <th>Miktar</th>
+                        <th>Stop Loss</th>
+                        <th>Take Profit</th>
+                        <th>Strateji</th>
+                        <th>Tarih</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in open_trades %}
+                    <tr>
+                        <td><strong>{{ t.symbol }}</strong></td>
+                        <td>${{ "%.2f"|format(t.entry_price) }}</td>
+                        <td>{{ "%.6f"|format(t.amount) }}</td>
+                        <td>${{ "%.2f"|format(t.stop_loss) if t.stop_loss else 'N/A' }}</td>
+                        <td>${{ "%.2f"|format(t.take_profit) if t.take_profit else 'N/A' }}</td>
+                        <td>{{ t.strategy_name }}</td>
+                        <td>{{ t.entry_time.strftime('%m/%d %H:%M') if t.entry_time else '' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        <div class="trades-section">
+            <h2>&#x1f4dc; Islem Gecmisi</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Sembol</th>
+                        <th>Yon</th>
+                        <th>Giris</th>
+                        <th>Cikis</th>
+                        <th>PnL</th>
+                        <th>Strateji</th>
+                        <th>Sebep</th>
+                        <th>Tarih</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in closed_trades %}
+                    <tr>
+                        <td><strong>{{ t.symbol }}</strong></td>
+                        <td><span class="badge badge-{{ t.side.value }}">{{ t.side.value|upper }}</span></td>
+                        <td>${{ "%.2f"|format(t.entry_price) }}</td>
+                        <td>${{ "%.2f"|format(t.exit_price) if t.exit_price else 'N/A' }}</td>
+                        <td class="{% if t.profit_pct and t.profit_pct > 0 %}positive{% else %}negative{% endif %}">
+                            {{ "%.2f"|format(t.profit_pct) if t.profit_pct else '0.00' }}%
+                        </td>
+                        <td>{{ t.strategy_name }}</td>
+                        <td>{{ t.metadata.get('close_reason', '') }}</td>
+                        <td>{{ t.exit_time.strftime('%m/%d %H:%M') if t.exit_time else '' }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% if not closed_trades %}
+                    <tr><td colspan="8" style="text-align:center; color:#8b949e; padding:30px;">Henuz kapanmis islem yok</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% if equity_values %}
+    <script>
+        const ctx = document.getElementById('equityChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: {{ equity_labels | tojson }},
+                datasets: [{
+                    label: 'Portfolio Value (USDT)',
+                    data: {{ equity_values | tojson }},
+                    borderColor: '#58a6ff',
+                    backgroundColor: 'rgba(88, 166, 255, 0.1)',
+                    fill: true,
+                    tension: 0.4,
+                    pointRadius: 0,
+                    borderWidth: 2,
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: {
+                        grid: { color: '#21262d' },
+                        ticks: { color: '#8b949e', maxTicksLimit: 10 },
+                    },
+                    y: {
+                        grid: { color: '#21262d' },
+                        ticks: { color: '#8b949e' },
+                    }
+                }
+            }
+        });
+
+        // Auto-refresh every 30 seconds
+        setTimeout(() => location.reload(), 30000);
+    </script>
+    {% endif %}
+</body>
+</html>
